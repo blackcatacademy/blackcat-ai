@@ -1,0 +1,69 @@
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+require __DIR__ . '/../src/autoload.php';
+
+use BlackCat\Ai\Config\AiConfig;
+use BlackCat\Ai\Runtime\EmbeddingManager;
+use Throwable;
+
+$configPath = $argv[1] ?? getenv('BLACKCAT_AI_CONFIG') ?? __DIR__ . '/../config/example.ai.php';
+$command = $argv[2] ?? 'help';
+$args = array_slice($argv, 3);
+
+try {
+    $config = AiConfig::fromFile($configPath);
+} catch (Throwable $e) {
+    fwrite(STDERR, 'Failed to load AI config: ' . $e->getMessage() . PHP_EOL);
+    exit(1);
+}
+
+$manager = EmbeddingManager::boot($config);
+
+switch ($command) {
+    case 'embeddings:build':
+        $source = $args[0] ?? null;
+        $tag = $args[1] ?? 'default';
+        $embeddings = $manager->build($source, $tag);
+        echo 'Built ' . count($embeddings) . " embeddings" . PHP_EOL;
+        break;
+    case 'embeddings:list':
+        echo json_encode($manager->embeddings(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL;
+        break;
+    case 'embeddings:show':
+        $id = $args[0] ?? '';
+        if ($id === '') {
+            fwrite(STDERR, "Usage: ai <config> embeddings:show <id>\n");
+            exit(1);
+        }
+        $embedding = $manager->find($id);
+        if ($embedding === null) {
+            fwrite(STDERR, "Embedding {$id} not found\n");
+            exit(1);
+        }
+        echo json_encode($embedding, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL;
+        break;
+    case 'health:run':
+        echo json_encode($manager->health(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL;
+        break;
+    case 'workflow:dispatch':
+        $reason = $args[0] ?? 'manual-refresh';
+        $manifest = $manager->dispatchWorkflow($reason);
+        echo "Workflow manifest created at {$manifest}" . PHP_EOL;
+        break;
+    case 'help':
+    default:
+        echo <<<TXT
+BlackCat AI CLI
+
+Usage:
+  ai <config> embeddings:build [source-dir] [tag]
+  ai <config> embeddings:list
+  ai <config> embeddings:show <id>
+  ai <config> health:run
+  ai <config> workflow:dispatch [reason]
+TXT;
+        exit($command === 'help' ? 0 : 1);
+}
